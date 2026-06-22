@@ -1,0 +1,70 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: novaforge_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: novaforge_password_change_in_prod
+      POSTGRES_DB: novaforge
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - novaforge-network
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: novaforge_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - novaforge-network
+
+  # PgAdmin (Database Management)
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: novaforge_pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@novaforge.ai
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres
+    networks:
+      - novaforge-network
+
+  # Mailhog (Email Testing)
+  mailhog:
+    image: mailhog/mailhog
+    container_name: novaforge_mailhog
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    networks:
+      - novaforge-network
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  novaforge-network:
+    driver: bridge

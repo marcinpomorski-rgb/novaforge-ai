@@ -1,0 +1,364 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String   @id @default(uuid())
+  discord_id        String   @unique
+  username          String
+  email             String   @unique
+  avatar_url        String?
+  bio               String?
+  is_verified       Boolean  @default(false)
+  verified_at       DateTime?
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+  deleted_at        DateTime?
+
+  // Relations
+  subscriptions     Subscription[]
+  discord_servers   DiscordServer[]
+  discord_bots      DiscordBot[]
+  marketplace_products MarketplaceProduct[]
+  tickets           Ticket[]
+  transactions      Transaction[]
+  audit_logs        AuditLog[]
+  assigned_tickets  Ticket[] @relation("AssignedTo")
+
+  @@map("users")
+}
+
+model Subscription {
+  id                        String   @id @default(uuid())
+  user_id                   String
+  user                      User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  plan_type                 String   // 'free', 'pro', 'enterprise'
+  stripe_subscription_id    String?
+  status                    String   @default("active") // 'active', 'paused', 'cancelled'
+  current_period_start      DateTime
+  current_period_end        DateTime
+  cancel_at                 DateTime?
+  created_at                DateTime @default(now())
+  updated_at                DateTime @updatedAt
+
+  @@unique([user_id, stripe_subscription_id])
+  @@map("subscriptions")
+}
+
+model DiscordServer {
+  id              String   @id @default(uuid())
+  user_id         String
+  user            User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  server_id       String   @unique
+  server_name     String
+  description     String?
+  icon_url        String?
+  banner_url      String?
+  member_count    Int      @default(0)
+  is_template     Boolean  @default(false)
+  status          String   @default("active") // 'active', 'archived', 'deleted'
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+  deleted_at      DateTime?
+
+  // Relations
+  roles            ServerRole[]
+  channels         ServerChannel[]
+  members          ServerMember[]
+  invites          ServerInvite[]
+
+  @@index([user_id])
+  @@index([server_id])
+  @@index([created_at])
+  @@map("discord_servers")
+}
+
+model ServerRole {
+  id              String   @id @default(uuid())
+  server_id       String
+  server          DiscordServer @relation(fields: [server_id], references: [id], onDelete: Cascade)
+  role_id         String
+  role_name       String
+  color           String?
+  icon_url        String?
+  permissions     BigInt?
+  position        Int?
+  is_managed      Boolean  @default(false)
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  @@unique([server_id, role_id])
+  @@map("server_roles")
+}
+
+model ServerChannel {
+  id              String   @id @default(uuid())
+  server_id       String
+  server          DiscordServer @relation(fields: [server_id], references: [id], onDelete: Cascade)
+  channel_id      String
+  channel_name    String
+  channel_type    String   // 'text', 'voice', 'category'
+  description     String?
+  position        Int?
+  is_nsfw         Boolean  @default(false)
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  @@unique([server_id, channel_id])
+  @@map("server_channels")
+}
+
+model ServerMember {
+  id              String   @id @default(uuid())
+  server_id       String
+  server          DiscordServer @relation(fields: [server_id], references: [id], onDelete: Cascade)
+  user_id         String
+  username        String
+  joined_at       DateTime @default(now())
+  created_at      DateTime @default(now())
+
+  @@unique([server_id, user_id])
+  @@map("server_members")
+}
+
+model ServerInvite {
+  id              String   @id @default(uuid())
+  server_id       String
+  server          DiscordServer @relation(fields: [server_id], references: [id], onDelete: Cascade)
+  invite_code     String   @unique
+  invite_url      String
+  created_at      DateTime @default(now())
+
+  @@map("server_invites")
+}
+
+model DiscordBot {
+  id              String   @id @default(uuid())
+  user_id         String
+  user            User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  bot_id          String   @unique
+  bot_name        String
+  bot_token       String   // Encrypted
+  description     String?
+  avatar_url      String?
+  prefix          String   @default("!")
+  status          String   @default("offline") // 'online', 'offline', 'idle'
+  server_count    Int      @default(0)
+  is_public       Boolean  @default(false)
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+  deleted_at      DateTime?
+
+  // Relations
+  commands        BotCommand[]
+  events          BotEvent[]
+  workflows       BotWorkflow[]
+
+  @@index([user_id])
+  @@index([bot_id])
+  @@index([status])
+  @@map("discord_bots")
+}
+
+model BotCommand {
+  id              String   @id @default(uuid())
+  bot_id          String
+  bot             DiscordBot @relation(fields: [bot_id], references: [id], onDelete: Cascade)
+  command_name    String
+  description     String?
+  usage_example   String?
+  code            String   // TypeScript/JavaScript code
+  command_type    String   // 'slash', 'prefix', 'context'
+  permissions     BigInt?
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  @@unique([bot_id, command_name])
+  @@map("bot_commands")
+}
+
+model BotEvent {
+  id              String   @id @default(uuid())
+  bot_id          String
+  bot             DiscordBot @relation(fields: [bot_id], references: [id], onDelete: Cascade)
+  event_name      String   // 'messageCreate', 'interactionCreate', etc.
+  code            String   // Event handler code
+  is_enabled      Boolean  @default(true)
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  @@map("bot_events")
+}
+
+model BotWorkflow {
+  id              String   @id @default(uuid())
+  bot_id          String
+  bot             DiscordBot @relation(fields: [bot_id], references: [id], onDelete: Cascade)
+  workflow_name   String
+  description     String?
+  trigger         String   // 'command', 'event', 'timer'
+  actions         String   // JSON workflow actions
+  is_enabled      Boolean  @default(true)
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  @@map("bot_workflows")
+}
+
+model MarketplaceProduct {
+  id              String   @id @default(uuid())
+  seller_id       String
+  seller          User     @relation(fields: [seller_id], references: [id], onDelete: Cascade)
+  product_name    String
+  description     String?
+  category        String   // 'plugin', 'bot', 'graphics', '3d', 'script'
+  price           Decimal  @db.Decimal(10, 2)
+  rating          Decimal  @default(0) @db.Decimal(3, 2)
+  review_count    Int      @default(0)
+  download_count  Int      @default(0)
+  is_published    Boolean  @default(false)
+  thumbnail_url   String?
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+  deleted_at      DateTime?
+
+  // Relations
+  reviews         ProductReview[]
+  sales           ProductSale[]
+  files           ProductFile[]
+
+  @@index([seller_id])
+  @@index([category])
+  @@index([price])
+  @@index([is_published])
+  @@map("marketplace_products")
+}
+
+model ProductReview {
+  id              String   @id @default(uuid())
+  product_id      String
+  product         MarketplaceProduct @relation(fields: [product_id], references: [id], onDelete: Cascade)
+  reviewer_id     String
+  rating          Int      // 1-5
+  comment         String?
+  created_at      DateTime @default(now())
+
+  @@map("product_reviews")
+}
+
+model ProductSale {
+  id              String   @id @default(uuid())
+  product_id      String
+  product         MarketplaceProduct @relation(fields: [product_id], references: [id], onDelete: Cascade)
+  buyer_id        String
+  amount          Decimal  @db.Decimal(10, 2)
+  commission      Decimal  @db.Decimal(10, 2)
+  status          String   @default("completed") // 'pending', 'completed', 'refunded'
+  created_at      DateTime @default(now())
+
+  @@map("product_sales")
+}
+
+model ProductFile {
+  id              String   @id @default(uuid())
+  product_id      String
+  product         MarketplaceProduct @relation(fields: [product_id], references: [id], onDelete: Cascade)
+  file_name       String
+  file_url        String
+  file_size       Int
+  created_at      DateTime @default(now())
+
+  @@map("product_files")
+}
+
+model Ticket {
+  id              String   @id @default(uuid())
+  user_id         String
+  user            User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  ticket_number   String   @unique
+  subject         String
+  description     String
+  category        String?
+  status          String   @default("open") // 'open', 'in_progress', 'resolved', 'closed'
+  priority        String   @default("medium") // 'low', 'medium', 'high', 'urgent'
+  assigned_to_id  String?
+  assigned_to     User?    @relation("AssignedTo", fields: [assigned_to_id], references: [id])
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+  resolved_at     DateTime?
+  closed_at       DateTime?
+
+  // Relations
+  messages        TicketMessage[]
+  attachments     TicketAttachment[]
+
+  @@index([user_id])
+  @@index([status])
+  @@index([priority])
+  @@map("tickets")
+}
+
+model TicketMessage {
+  id              String   @id @default(uuid())
+  ticket_id       String
+  ticket          Ticket   @relation(fields: [ticket_id], references: [id], onDelete: Cascade)
+  author_id       String
+  content         String
+  created_at      DateTime @default(now())
+
+  @@map("ticket_messages")
+}
+
+model TicketAttachment {
+  id              String   @id @default(uuid())
+  ticket_id       String
+  ticket          Ticket   @relation(fields: [ticket_id], references: [id], onDelete: Cascade)
+  file_url        String
+  file_name       String
+  created_at      DateTime @default(now())
+
+  @@map("ticket_attachments")
+}
+
+model Transaction {
+  id              String   @id @default(uuid())
+  user_id         String
+  user            User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  product_id      String?
+  stripe_payment_id String?
+  amount          Decimal  @db.Decimal(10, 2)
+  currency        String   @default("USD")
+  status          String   @default("pending") // 'pending', 'completed', 'failed', 'refunded'
+  transaction_type String  // 'subscription', 'purchase', 'refund'
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  @@index([user_id])
+  @@index([status])
+  @@index([created_at])
+  @@map("transactions")
+}
+
+model AuditLog {
+  id              String   @id @default(uuid())
+  user_id         String?
+  user            User?    @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  action          String
+  resource_type   String?
+  resource_id     String?
+  changes         Json?
+  ip_address      String?
+  user_agent      String?
+  created_at      DateTime @default(now())
+
+  @@index([user_id])
+  @@index([created_at])
+  @@map("audit_logs")
+}
